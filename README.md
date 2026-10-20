@@ -2,4 +2,61 @@
 
 # paperless-tools
 
-Created in [T3 Code](https://t3.codes).
+Command line tools for a [paperless-ng](https://github.com/jonaswinkler/paperless-ng) instance.
+
+## Install
+
+```sh
+pip install .            # or: pipx install .
+pip install -e '.[dev]'  # development, then: pytest
+```
+
+Requires Python ≥ 3.13.
+
+## Configuration
+
+| Option         | Env var                | Meaning                              |
+|----------------|------------------------|--------------------------------------|
+| `--url`        | `PAPERLESS_URL`        | base URL, e.g. `https://paperless.example.org` |
+| `--token`      | `PAPERLESS_TOKEN`      | API token                            |
+| `--token-file` | `PAPERLESS_TOKEN_FILE` | file containing the API token        |
+
+Settings can also be put in a `.env` file. By default `.env` in the current directory is read
+if present; `--env-file PATH` reads a specific file instead (error if missing).
+Precedence: command line > environment > `.env` file.
+
+```sh
+# .env
+PAPERLESS_URL=https://paperless.example.org
+PAPERLESS_TOKEN=0123456789abcdef
+```
+
+Get a token in the paperless admin (`/admin/authtoken/tokenproxy/`) or via
+`curl -d username=… -d password=… $PAPERLESS_URL/api/token/`.
+
+## paperless-view
+
+Lists the documents in one or more saved views, using the view's filter rules and sort order.
+
+```sh
+paperless-view --list                 # list saved view names
+paperless-view Inbox "To pay"         # documents per view
+paperless-view -c Inbox               # counts only
+paperless-view --json Inbox           # JSON output
+paperless-view -q Inbox "To pay"      # skip empty views
+```
+
+`VIEW` is a case-insensitive substring of the view name (`pay` finds "To pay"). A view whose
+name matches exactly is always chosen, so "Inbox" still selects "Inbox" next to "Inbox archive".
+If several views match, the matching names are listed and nothing is printed for any view.
+Exit code 1 on errors (no or ambiguous match, HTTP failure, unsupported filter rule).
+
+### Cron
+
+With `-q`, nothing is printed when all views are empty, so cron only sends mail when there is work:
+
+```cron
+0 8 * * 1-5  /path/to/venv/bin/paperless-view -q --env-file /home/me/.config/paperless/env Inbox "To pay"
+```
+
+Cron runs in `$HOME`, so without `--env-file` it picks up `~/.env`.
