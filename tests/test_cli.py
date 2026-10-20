@@ -58,12 +58,31 @@ def test_view_with_pagination(api, capsys):
                         "correspondent": None}]))
     assert main(["inbox"]) == 0
     assert capsys.readouterr().out == (
-        "Inbox: 2 document(s)\n"
-        "  2026-10-01  Bill (ACME)\n"
-        f"    {BASE}/documents/10\n"
-        "  2026-09-01  Letter\n"
-        f"    {BASE}/documents/11\n"
+        "+--------------------------------------------------------------------------+\n"
+        "| Inbox: 2 documents                                                       |\n"
+        "+------------+--------+---------------+------------------------------------+\n"
+        "| Created    | Title  | Correspondent | URL                                |\n"
+        "+============+========+===============+====================================+\n"
+        f"| 2026-10-01 | Bill   | ACME          | {BASE}/documents/10 |\n"
+        f"| 2026-09-01 | Letter |               | {BASE}/documents/11 |\n"
+        "+------------+--------+---------------+------------------------------------+\n"
+        "\n\n"
     )
+
+
+def test_multiple_views_empty_without_table(api, capsys):
+    api.get(f"{BASE}/api/documents/",
+            match=[matchers.query_param_matcher(
+                {"page_size": "100", "tags__id__all": "1", "ordering": "-created"})],
+            json=page([{"id": 10, "title": "A rather long title here", "created": "2026-10-01"}]))
+    api.get(f"{BASE}/api/documents/",
+            match=[matchers.query_param_matcher(
+                {"page_size": "100", "tags__id__all": "5", "tags__id__none": "6"})],
+            json=page([]))
+    assert main(["Inbox", "To pay"]) == 0
+    out = capsys.readouterr().out
+    assert "| Inbox: 1 document " in out
+    assert out.endswith("+\n\nTo pay: 0 documents\n\n\n")
 
 
 def test_quiet_suppresses_empty_views(api, capsys):
@@ -78,7 +97,14 @@ def test_count_and_json(api, capsys):
                 {"page_size": "100", "tags__id__all": "5", "tags__id__none": "6"})],
             json=page([{"id": 7, "title": "Invoice", "created": "2026-10-02"}]))
     assert main(["-c", "To pay"]) == 0
-    assert capsys.readouterr().out == "To pay: 1\n"
+    assert capsys.readouterr().out == (
+        "+--------+-----------+\n"
+        "| View   | Documents |\n"
+        "+========+===========+\n"
+        "| To pay |         1 |\n"
+        "+--------+-----------+\n"
+        "\n\n"
+    )
 
     assert main(["--json", "To pay"]) == 0
     data = json.loads(capsys.readouterr().out)
@@ -96,7 +122,7 @@ def test_substring_match(api, capsys):
             match=[matchers.query_param_matcher({"page_size": "100", "tags__id__all": "2"})],
             json=page([]))
     assert main(["-c", "ARCH"]) == 0
-    assert capsys.readouterr().out == "Inbox archive: 0\n"
+    assert "| Inbox archive |         0 |" in capsys.readouterr().out
 
 
 def test_exact_match_beats_substring(api, capsys):
@@ -105,7 +131,7 @@ def test_exact_match_beats_substring(api, capsys):
                 {"page_size": "100", "tags__id__all": "1", "ordering": "-created"})],
             json=page([]))
     assert main(["-c", "inbox"]) == 0
-    assert capsys.readouterr().out == "Inbox: 0\n"
+    assert "| Inbox |         0 |" in capsys.readouterr().out
 
 
 def test_ambiguous_view(api, capsys):

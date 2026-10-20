@@ -46,6 +46,19 @@ paperless-view --json Inbox           # JSON output
 paperless-view -q Inbox "To pay"      # skip empty views
 ```
 
+```
++----------------------------------------------------------------------------------+
+| Inbox: 2 documents                                                               |
++------------+--------+---------------+--------------------------------------------+
+| Created    | Title  | Correspondent | URL                                        |
++============+========+===============+============================================+
+| 2026-10-01 | Bill   | ACME          | https://paperless.example.org/documents/10 |
+| 2026-09-01 | Letter |               | https://paperless.example.org/documents/11 |
++------------+--------+---------------+--------------------------------------------+
+```
+
+Text output ends with two blank lines to separate it from what follows.
+
 `VIEW` is a case-insensitive substring of the view name (`pay` finds "To pay"). A view whose
 name matches exactly is always chosen, so "Inbox" still selects "Inbox" next to "Inbox archive".
 If several views match, the matching names are listed and nothing is printed for any view.

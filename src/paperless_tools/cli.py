@@ -68,13 +68,37 @@ def resolve_token(args: argparse.Namespace) -> str | None:
     return None
 
 
-def format_document(doc: dict, client: PaperlessClient, correspondents: dict[int, str]) -> str:
-    created = (doc.get("created") or "")[:10]
-    line = f"  {created}  {doc['title']}"
-    corr = correspondents.get(doc.get("correspondent"))
-    if corr:
-        line += f" ({corr})"
-    return f"{line}\n    {client.document_url(doc['id'])}"
+def render_table(headers: Sequence[str], rows: Sequence[Sequence[str]],
+                 title: str | None = None, right: Sequence[int] = ()) -> list[str]:
+    """ASCII table lines; optional title row spanning all columns, `right` = right-aligned columns."""
+    widths = [max(len(str(c)) for c in col) for col in zip(headers, *rows)]
+    inner = sum(widths) + 3 * (len(widths) - 1)
+    if title and len(title) > inner:
+        widths[-1] += len(title) - inner
+        inner = len(title)
+
+    def row(cells: Sequence[str]) -> str:
+        parts = [str(c).rjust(w) if i in right else str(c).ljust(w)
+                 for i, (c, w) in enumerate(zip(cells, widths))]
+        return "| " + " | ".join(parts) + " |"
+
+    rule = "+" + "+".join("-" * (w + 2) for w in widths) + "+"
+    lines = []
+    if title:
+        lines += ["+" + "-" * (inner + 2) + "+", f"| {title.ljust(inner)} |"]
+    lines += [rule, row(headers), rule.replace("-", "=")]
+    lines += [row(r) for r in rows]
+    lines.append(rule)
+    return lines
+
+
+def plural(n: int, word: str) -> str:
+    return f"{n} {word}" if n == 1 else f"{n} {word}s"
+
+
+def document_row(doc: dict, client: PaperlessClient, correspondents: dict[int, str]) -> list[str]:
+    return [(doc.get("created") or "")[:10], doc["title"],
+            correspondents.get(doc.get("correspondent"), ""), client.document_url(doc["id"])]
 
 
 def run(args: argparse.Namespace, client: PaperlessClient, out: TextIO) -> int:
@@ -105,19 +129,27 @@ def run(args: argparse.Namespace, client: PaperlessClient, out: TextIO) -> int:
     if not args.count and any(docs for _, docs in results):
         correspondents = client.correspondent_names()
 
-    first = True
-    for view, docs in results:
-        if not docs and args.quiet:
-            continue
-        if args.count:
-            print(f"{view['name']}: {len(docs)}", file=out)
-            continue
-        if not first:
-            print(file=out)
-        first = False
-        print(f"{view['name']}: {len(docs)} document(s)", file=out)
-        for doc in docs:
-            print(format_document(doc, client, correspondents), file=out)
+    lines: list[str] = []
+    shown = [(view, docs) for view, docs in results if docs or not args.quiet]
+    if args.count:
+        if shown:
+            lines = render_table(["View", "Documents"],
+                                 [[view["name"], str(len(docs))] for view, docs in shown],
+                                 right=[1])
+    else:
+        for view, docs in shown:
+            if lines:
+                lines.append("")
+            title = f"{view['name']}: {plural(len(docs), 'document')}"
+            if docs:
+                lines += render_table(["Created", "Title", "Correspondent", "URL"],
+                                      [document_row(d, client, correspondents) for d in docs],
+                                      title=title)
+            else:
+                lines.append(title)
+    if lines:
+        # trailing blank lines set the output apart from whatever follows in the terminal
+        print("\n".join(lines), end="\n\n\n", file=out)
     return 0
 
 
