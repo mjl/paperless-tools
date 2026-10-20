@@ -1,3 +1,3 @@
-"""Tools for accessing a paperless-ng instance."""
+"""Tools for accessing a paperless-ngx / paperless-ng instance."""
 
 __version__ = "0.1.0"

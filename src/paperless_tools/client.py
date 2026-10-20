@@ -1,4 +1,4 @@
-"""Minimal client for the paperless-ng REST API."""
+"""Minimal client for the paperless-ngx / paperless-ng REST API."""
 
 from collections.abc import Iterator
 from functools import cached_property

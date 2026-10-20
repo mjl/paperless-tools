@@ -2,7 +2,7 @@
 
 # paperless-tools
 
-Command line tools for a [paperless-ng](https://github.com/jonaswinkler/paperless-ng) instance.
+Command line tools for a [paperless-ngx](https://github.com/paperless-ngx/paperless-ngx) or [paperless-ng](https://github.com/jonaswinkler/paperless-ng) instance.
 
 ## Install
 

@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "paperless-tools"
 dynamic = ["version"]
-description = "Command line tools for a paperless-ng instance"
+description = "Command line tools for a paperless-ngx / paperless-ng instance"
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
