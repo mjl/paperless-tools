@@ -1,4 +1,6 @@
 import json
+import os
+from pathlib import Path
 
 import pytest
 import responses
@@ -23,9 +25,18 @@ def page(results, next_url=None):
 
 
 @pytest.fixture(autouse=True)
-def isolated_cwd(tmp_path, monkeypatch):
-    # keep a real .env in the working directory out of the tests
-    monkeypatch.chdir(tmp_path)
+def isolated_home(tmp_path, monkeypatch):
+    # keep the real ~/.env out of the tests; tmp_path is $HOME, cwd is elsewhere
+    monkeypatch.setenv("HOME", str(tmp_path))
+    cwd = tmp_path / "cwd"
+    cwd.mkdir()
+    monkeypatch.chdir(cwd)
+
+
+def write_env(path, text, mode=0o600):
+    path.write_text(text)
+    path.chmod(mode)
+    return path
 
 
 @pytest.fixture
@@ -68,6 +79,87 @@ def test_view_with_pagination(api, capsys):
         "+------------+--------+---------------+------------------------------------+\n"
         "\n\n"
     )
+
+
+def test_next_url_host_is_ignored(api, capsys):
+    # a foreign or downgraded "next" must not receive the token; only its query is used
+    api.get(f"{BASE}/api/documents/",
+            match=[matchers.query_param_matcher({"page_size": "100", "tags__id__all": "1",
+                                                 "ordering": "-created"})],
+            json=page([{"id": 1, "title": "One", "created": "2026-10-01"}],
+                      next_url="http://evil.test/api/documents/?page=2&x=1"))
+    api.get(f"{BASE}/api/documents/",
+            match=[matchers.query_param_matcher({"page": "2", "x": "1"})],
+            json=page([{"id": 2, "title": "Two", "created": "2026-10-02"}]))
+    assert main(["Inbox"]) == 0
+    assert "| One " in capsys.readouterr().out
+    assert all(c.request.url.startswith(BASE) for c in api.calls)
+
+
+def test_next_url_without_query_is_error(api, capsys):
+    api.get(f"{BASE}/api/documents/",
+            json=page([{"id": 1, "title": "One"}], next_url=f"{BASE}/api/documents/"))
+    assert main(["Inbox"]) == 1
+    assert "unusable next page URL" in capsys.readouterr().err
+
+
+def test_control_characters_are_defused(api, capsys):
+    api.get(f"{BASE}/api/documents/",
+            json=page([{"id": 1, "title": "Evil\x1b]0;pwned\x07\ttitle\nx\x9b2J",
+                        "created": "2026-10-01"}]))
+    assert main(["Inbox"]) == 0
+    out = capsys.readouterr().out
+    assert "| Evil?]0;pwned? title x?2J |" in out
+    assert not any(ch in out for ch in "\x1b\x07\t\x9b")
+
+
+def test_list_and_errors_defuse_view_names(api, capsys):
+    api.replace(responses.GET, f"{BASE}/api/saved_views/", json=page([
+        {"id": 1, "name": "A\x1b[31m", "filter_rules": []},
+        {"id": 2, "name": "AB", "filter_rules": []},
+    ]))
+    assert main(["--list"]) == 0
+    assert capsys.readouterr().out == "A?[31m\nAB\n"
+    assert main(["-c", "a"]) == 1
+    assert capsys.readouterr().err == "paperless-view: 'a' matches 2 saved views:\n  A?[31m\n  AB\n"
+
+
+@pytest.mark.parametrize("body, message", [
+    ([], "no 'results' list"),
+    ({"count": 0, "next": None}, "no 'results' list"),
+    (page(["nope"]), "documents entry: str, expected object"),
+    (page([{"id": 1}]), "documents entry: missing 'title'"),
+    (page([{"id": 1, "title": "T", "created": 20261001}]), "'created' is int"),
+    (page([{"id": 1, "title": "T", "correspondent": [3]}]), "'correspondent' is list"),
+    ({"count": 1, "next": 2, "results": [{"id": 1, "title": "T"}]}, "unusable next page URL"),
+])
+def test_malformed_document_response_is_error(api, capsys, body, message):
+    api.get(f"{BASE}/api/documents/", json=body)
+    assert main(["Inbox"]) == 1
+    err = capsys.readouterr().err
+    assert err.startswith("paperless-view: ") and message in err
+    assert "Traceback" not in err
+
+
+@pytest.mark.parametrize("views, message", [
+    ([{"id": 1}], "saved_views entry: missing 'name'"),
+    ([{"id": 1, "name": 5}], "'name' is int"),
+    ([{"id": 1, "name": "Inbox", "filter_rules": "x"}], "'filter_rules' is str"),
+    ([{"id": 1, "name": "Inbox", "filter_rules": [{"value": "1"}]}], "malformed filter rules"),
+    ([{"id": 1, "name": "Inbox", "filter_rules": ["x"]}], "malformed filter rules"),
+])
+def test_malformed_saved_views_is_error(api, capsys, views, message):
+    api.replace(responses.GET, f"{BASE}/api/saved_views/", json=page(views))
+    api.get(f"{BASE}/api/documents/", json=page([]))
+    assert main(["Inbox"]) == 1
+    assert message in capsys.readouterr().err
+
+
+def test_malformed_correspondents_is_error(api, capsys):
+    api.replace(responses.GET, f"{BASE}/api/correspondents/", json=page([{"id": 3}]))
+    api.get(f"{BASE}/api/documents/", json=page([{"id": 1, "title": "T", "correspondent": 3}]))
+    assert main(["Inbox"]) == 1
+    assert "correspondents entry: missing 'name'" in capsys.readouterr().err
 
 
 def test_multiple_views_empty_without_table(api, capsys):
@@ -151,8 +243,7 @@ def test_http_error(api, capsys):
 
 def test_token_file(api, tmp_path, monkeypatch, capsys):
     monkeypatch.delenv("PAPERLESS_TOKEN")
-    token_file = tmp_path / "token"
-    token_file.write_text("secret\n")
+    token_file = write_env(tmp_path / "token", "secret\n")
     assert main(["--token-file", str(token_file), "--list"]) == 0
     assert "Inbox" in capsys.readouterr().out
 
@@ -172,28 +263,101 @@ def no_env(monkeypatch):
         monkeypatch.delenv(var, raising=False)
 
 
-def test_default_env_file_in_cwd(api, no_env, tmp_path, capsys):
-    (tmp_path / ".env").write_text(f"PAPERLESS_URL={BASE}\nPAPERLESS_TOKEN=secret\n")
+def test_default_env_file_in_home(api, no_env, tmp_path, capsys):
+    write_env(tmp_path / ".env", f"PAPERLESS_URL={BASE}\nPAPERLESS_TOKEN=secret\n")
     assert main(["--list"]) == 0
     assert capsys.readouterr().out == "Inbox\nTo pay\nInbox archive\n"
+
+
+def test_env_file_in_cwd_ignored(api, no_env, tmp_path, capsys):
+    write_env(Path.cwd() / ".env", f"PAPERLESS_URL={BASE}\nPAPERLESS_TOKEN=secret\n")
+    with pytest.raises(SystemExit) as exc:
+        main(["--list"])
+    assert exc.value.code == 2
+    assert "URL missing" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("mode", [0o640, 0o604, 0o620])
+def test_env_file_open_to_others_rejected(no_env, tmp_path, capsys, mode):
+    write_env(tmp_path / ".env", f"PAPERLESS_URL={BASE}\n", mode)
+    assert main(["--list"]) == 2
+    assert "chmod 600" in capsys.readouterr().err
+
+
+def test_env_file_foreign_owner_rejected(no_env, tmp_path, monkeypatch, capsys):
+    env_file = write_env(tmp_path / "paperless.env", f"PAPERLESS_URL={BASE}\n")
+    monkeypatch.setattr(os, "getuid", lambda: env_file.stat().st_uid + 1)
+    assert main(["--env-file", str(env_file), "--list"]) == 2
+    assert "not owned by the current user" in capsys.readouterr().err
+
+
+def test_token_file_open_to_others_rejected(api, tmp_path, monkeypatch, capsys):
+    monkeypatch.delenv("PAPERLESS_TOKEN")
+    token_file = write_env(tmp_path / "token", "secret\n", 0o644)
+    with pytest.raises(SystemExit) as exc:
+        main(["--token-file", str(token_file), "--list"])
+    assert exc.value.code == 2
+    assert "token file" in (err := capsys.readouterr().err) and "chmod 600" in err
+
+
+def test_token_file_foreign_owner_rejected(api, tmp_path, monkeypatch, capsys):
+    monkeypatch.delenv("PAPERLESS_TOKEN")
+    token_file = write_env(tmp_path / "token", "secret\n")
+    monkeypatch.setattr(os, "getuid", lambda: token_file.stat().st_uid + 1)
+    with pytest.raises(SystemExit):
+        main(["--token-file", str(token_file), "--list"])
+    assert "not owned by the current user" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("value", ["0", "-1", "nan", "abc"])
+def test_invalid_timeout_rejected(api, capsys, value):
+    with pytest.raises(SystemExit) as exc:
+        main(["--timeout", value, "--list"])
+    assert exc.value.code == 2
+    assert "--timeout" in capsys.readouterr().err
+
+
+def test_pagination_loop_is_error(api, capsys):
+    api.get(f"{BASE}/api/documents/",
+            json=page([{"id": 1, "title": "One"}], next_url=f"{BASE}/api/documents/?page=2"))
+    assert main(["Inbox"]) == 1
+    assert "pagination loop" in capsys.readouterr().err
+    assert len([c for c in api.calls if "/api/documents/" in c.request.url]) == 2
+
+
+def test_endless_pagination_is_capped(api, monkeypatch, capsys):
+    monkeypatch.setattr("paperless_tools.client.MAX_PAGES", 3)
+    pages = iter(range(2, 100))
+    api.add_callback(responses.GET, f"{BASE}/api/documents/", callback=lambda req: (
+        200, {}, json.dumps(page([{"id": 1, "title": "x"}],
+                                 next_url=f"{BASE}/api/documents/?page={next(pages)}"))))
+    assert main(["Inbox"]) == 1
+    assert "more than 3 pages" in capsys.readouterr().err
+
+
+def test_saved_views_fetched_once(api, capsys):
+    api.get(f"{BASE}/api/documents/", json=page([]))
+    assert main(["-c", "Inbox", "To pay", "archive"]) == 0
+    calls = [c for c in api.calls if "/api/saved_views/" in c.request.url]
+    assert len(calls) == 1
 
 
 def test_explicit_env_file(api, no_env, tmp_path, capsys):
     env_file = tmp_path / "conf" / "paperless.env"
     env_file.parent.mkdir()
-    env_file.write_text(f'PAPERLESS_URL="{BASE}"\n# comment\nexport PAPERLESS_TOKEN=secret\n')
+    write_env(env_file, f'PAPERLESS_URL="{BASE}"\n# comment\nexport PAPERLESS_TOKEN=secret\n')
     assert main(["--env-file", str(env_file), "--list"]) == 0
     assert "Inbox" in capsys.readouterr().out
 
 
 def test_environment_overrides_env_file(api, tmp_path, capsys):
     # api fixture sets the correct token in the environment
-    (tmp_path / ".env").write_text("PAPERLESS_TOKEN=wrong\n")
+    write_env(tmp_path / ".env", "PAPERLESS_TOKEN=wrong\n")
     assert main(["--list"]) == 0
 
 
 def test_cli_overrides_env_file(api, no_env, tmp_path, capsys):
-    (tmp_path / ".env").write_text("PAPERLESS_URL=http://wrong.test\nPAPERLESS_TOKEN=secret\n")
+    write_env(tmp_path / ".env", "PAPERLESS_URL=http://wrong.test\nPAPERLESS_TOKEN=secret\n")
     assert main(["--url", BASE, "--list"]) == 0
 
 

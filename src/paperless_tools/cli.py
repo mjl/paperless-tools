@@ -1,6 +1,7 @@
 """paperless-view: list the documents in one or more saved views."""
 
 import argparse
+import io
 import json
 import os
 import sys
@@ -14,28 +15,55 @@ from .client import PaperlessClient, PaperlessError
 from .filters import UnknownRuleType
 
 
-DEFAULT_ENV_FILE = ".env"
+def default_env_file() -> Path:
+    return Path.home() / ".env"
 
 
 def env_file_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(add_help=False)
     p.add_argument("--env-file", type=Path,
-                   help=f"read settings from this file (default: {DEFAULT_ENV_FILE} if present)")
+                   help="read settings from this file (default: ~/.env if present)")
     return p
 
 
+def read_secret_file(path: Path, what: str) -> str:
+    """Contents of a file holding the API token; refused if owned by someone else or open to
+    group/others. Checked on the open file, so it cannot be swapped between check and read."""
+    with open(path, encoding="utf-8") as f:
+        st = os.fstat(f.fileno())
+        if st.st_uid != os.getuid():
+            raise PermissionError(f"{what} {path} is not owned by the current user")
+        if st.st_mode & 0o077:
+            raise PermissionError(
+                f"{what} {path} is accessible by group/others (mode {st.st_mode & 0o777:o}); "
+                f"run: chmod 600 {path}")
+        return f.read()
+
+
 def load_config(env_file: Path | None) -> dict[str, str]:
-    """Settings from the .env file, overridden by the real environment."""
+    """Settings from the env file, overridden by the real environment."""
     if env_file is None:
-        env_file = Path(DEFAULT_ENV_FILE)
+        env_file = default_env_file()
         if not env_file.is_file():
             env_file = None
     elif not env_file.is_file():
         raise FileNotFoundError(f"env file not found: {env_file}")
-    values = dotenv_values(env_file) if env_file else {}
+    values = {}
+    if env_file:
+        values = dotenv_values(stream=io.StringIO(read_secret_file(env_file, "env file")))
     config = {k: v for k, v in values.items() if v is not None}
     config.update(os.environ)
     return config
+
+
+def positive_float(value: str) -> float:
+    try:
+        result = float(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"not a number: {value!r}") from None
+    if not result > 0:
+        raise argparse.ArgumentTypeError(f"must be > 0: {value!r}")
+    return result
 
 
 def build_parser(config: Mapping[str, str]) -> argparse.ArgumentParser:
@@ -56,7 +84,7 @@ def build_parser(config: Mapping[str, str]) -> argparse.ArgumentParser:
                    help="print nothing for empty views (cron mails only when there is output)")
     p.add_argument("-c", "--count", action="store_true", help="only print document counts")
     p.add_argument("--json", action="store_true", help="JSON output")
-    p.add_argument("--timeout", type=float, default=30.0, help="HTTP timeout in seconds")
+    p.add_argument("--timeout", type=positive_float, default=30.0, help="HTTP timeout in seconds")
     return p
 
 
@@ -64,21 +92,33 @@ def resolve_token(args: argparse.Namespace) -> str | None:
     if args.token:
         return args.token
     if args.token_file:
-        return Path(args.token_file).read_text().strip()
+        return read_secret_file(Path(args.token_file), "token file").strip()
     return None
+
+
+def clean(text: str, keep_newlines: bool = False) -> str:
+    """Defuse server-supplied text for the terminal: whitespace controls become spaces,
+    other non-printable characters (ESC, C1 controls, ...) become '?'."""
+    return "".join(
+        ch if ch.isprintable() or (keep_newlines and ch == "\n")
+        else " " if ch.isspace() else "?"
+        for ch in text)
 
 
 def render_table(headers: Sequence[str], rows: Sequence[Sequence[str]],
                  title: str | None = None, right: Sequence[int] = ()) -> list[str]:
     """ASCII table lines; optional title row spanning all columns, `right` = right-aligned columns."""
-    widths = [max(len(str(c)) for c in col) for col in zip(headers, *rows)]
+    headers = [clean(h) for h in headers]
+    rows = [[clean(c) for c in r] for r in rows]
+    title = clean(title) if title else title
+    widths = [max(len(c) for c in col) for col in zip(headers, *rows)]
     inner = sum(widths) + 3 * (len(widths) - 1)
     if title and len(title) > inner:
         widths[-1] += len(title) - inner
         inner = len(title)
 
     def row(cells: Sequence[str]) -> str:
-        parts = [str(c).rjust(w) if i in right else str(c).ljust(w)
+        parts = [c.rjust(w) if i in right else c.ljust(w)
                  for i, (c, w) in enumerate(zip(cells, widths))]
         return "| " + " | ".join(parts) + " |"
 
@@ -103,8 +143,8 @@ def document_row(doc: dict, client: PaperlessClient, correspondents: dict[int, s
 
 def run(args: argparse.Namespace, client: PaperlessClient, out: TextIO) -> int:
     if args.list:
-        for view in client.saved_views():
-            print(view["name"], file=out)
+        for view in client.saved_views:
+            print(clean(view["name"]), file=out)
         return 0
 
     results = []
@@ -177,7 +217,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         return run(args, client, sys.stdout)
     except (PaperlessError, UnknownRuleType) as e:
-        print(f"paperless-view: {e}", file=sys.stderr)
+        print(f"paperless-view: {clean(str(e), keep_newlines=True)}", file=sys.stderr)
         return 1
 
 

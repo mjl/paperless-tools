@@ -4,13 +4,13 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "paperless-tools"
-version = "0.1.0"
+dynamic = ["version"]
 description = "Command line tools for a paperless-ng instance"
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
     "python-dotenv>=1.0",
-    "requests>=2.25",
+    "requests>=2.32.4",
 ]
 
 [project.optional-dependencies]
@@ -21,6 +21,9 @@ dev = [
 
 [project.scripts]
 paperless-view = "paperless_tools.cli:main"
+
+[tool.setuptools.dynamic]
+version = {attr = "paperless_tools.__version__"}
 
 [tool.setuptools.packages.find]
 where = ["src"]
