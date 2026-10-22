@@ -295,24 +295,40 @@ def test_explicit_env_file_skips_defaults(api, no_env, tmp_path, capsys):
 
 @pytest.mark.parametrize("where", ["home", "cwd"])
 @pytest.mark.parametrize("mode", [0o640, 0o604, 0o620])
-def test_env_file_open_to_others_rejected(no_env, tmp_path, capsys, mode, where):
-    write_env((tmp_path if where == "home" else Path.cwd()) / ".env", f"PAPERLESS_URL={BASE}\n", mode)
-    assert main(["--list"]) == 2
-    assert "chmod 600" in capsys.readouterr().err
+def test_default_env_file_open_to_others_ignored(api, no_env, tmp_path, capsys, mode, where):
+    good, bad = (Path.cwd(), tmp_path) if where == "home" else (tmp_path, Path.cwd())
+    write_env(good / ".env", f"PAPERLESS_URL={BASE}\nPAPERLESS_TOKEN=secret\n")
+    write_env(bad / ".env", "PAPERLESS_URL=http://wrong.test\n", mode)
+    assert main(["--list"]) == 0
+    out, err = capsys.readouterr()
+    assert out == "Inbox\nTo pay\nInbox archive\n"
+    assert "warning" in err and "chmod 600" in err and str(bad / ".env") in err
 
 
-def test_cwd_env_file_foreign_owner_rejected(no_env, tmp_path, monkeypatch, capsys):
-    env_file = write_env(Path.cwd() / ".env", f"PAPERLESS_URL={BASE}\n")
-    monkeypatch.setattr(os, "getuid", lambda: env_file.stat().st_uid + 1)
-    assert main(["--list"]) == 2
-    assert "not owned by the current user" in capsys.readouterr().err
+def test_default_env_file_foreign_owner_ignored(api, no_env, tmp_path, monkeypatch, capsys):
+    write_env(tmp_path / ".env", f"PAPERLESS_URL={BASE}\nPAPERLESS_TOKEN=secret\n")
+    env_file = write_env(Path.cwd() / ".env", "PAPERLESS_URL=http://wrong.test\n")
+    real_fstat = os.fstat
+    other = env_file.stat().st_ino
+
+    def fstat(fd):
+        st = real_fstat(fd)
+        if st.st_ino == other:
+            return os.stat_result((st.st_mode, st.st_ino, st.st_dev, st.st_nlink,
+                                   st.st_uid + 1, *tuple(st)[5:]))
+        return st
+
+    monkeypatch.setattr(os, "fstat", fstat)
+    assert main(["--list"]) == 0
+    err = capsys.readouterr().err
+    assert "warning" in err and "not owned by the current user" in err
 
 
-def test_env_file_foreign_owner_rejected(no_env, tmp_path, monkeypatch, capsys):
-    env_file = write_env(tmp_path / "paperless.env", f"PAPERLESS_URL={BASE}\n")
-    monkeypatch.setattr(os, "getuid", lambda: env_file.stat().st_uid + 1)
+@pytest.mark.parametrize("mode", [0o640, 0o604, 0o620])
+def test_explicit_env_file_open_to_others_rejected(no_env, tmp_path, capsys, mode):
+    env_file = write_env(tmp_path / "paperless.env", f"PAPERLESS_URL={BASE}\n", mode)
     assert main(["--env-file", str(env_file), "--list"]) == 2
-    assert "not owned by the current user" in capsys.readouterr().err
+    assert "chmod 600" in capsys.readouterr().err
 
 
 def test_token_file_open_to_others_rejected(api, tmp_path, monkeypatch, capsys):

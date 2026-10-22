@@ -24,7 +24,8 @@ Requires Python ≥ 3.13.
 Settings can also be put in an env file. By default `~/.env` and `.env` in the current directory
 are read if present, the latter overriding the former; `--env-file PATH` reads only that file
 instead (error if missing). Env files and the token file must be owned by you and not accessible
-by group/others (`chmod 600`), else the tool refuses to run.
+by group/others (`chmod 600`). A default `~/.env` or `./.env` failing this is ignored with a
+warning; an `--env-file` or token file failing it makes the tool refuse to run.
 Precedence: command line > environment > `./.env` > `~/.env`.
 
 ```sh

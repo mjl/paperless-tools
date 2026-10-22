@@ -47,8 +47,10 @@ def read_secret_file(path: Path, what: str) -> str:
 
 def load_config(env_file: Path | None) -> dict[str, str]:
     """Settings from the env file(s), overridden by the real environment. Without an explicit
-    env file, ~/.env and ./.env are read if present, ./.env winning."""
-    if env_file is None:
+    env file, ~/.env and ./.env are read if present, ./.env winning; one with unsafe owner or
+    permissions is skipped with a warning (an explicit env file is an error instead)."""
+    explicit = env_file is not None
+    if not explicit:
         env_files = [f for f in default_env_files() if f.is_file()]
     elif not env_file.is_file():
         raise FileNotFoundError(f"env file not found: {env_file}")
@@ -56,7 +58,14 @@ def load_config(env_file: Path | None) -> dict[str, str]:
         env_files = [env_file]
     config = {}
     for f in env_files:
-        values = dotenv_values(stream=io.StringIO(read_secret_file(f, "env file")))
+        try:
+            text = read_secret_file(f, "env file")
+        except PermissionError as e:
+            if explicit:
+                raise
+            print(f"paperless-view: warning: {e}; ignoring it", file=sys.stderr)
+            continue
+        values = dotenv_values(stream=io.StringIO(text))
         config.update({k: v for k, v in values.items() if v is not None})
     config.update(os.environ)
     return config
