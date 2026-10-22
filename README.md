@@ -21,10 +21,11 @@ Requires Python ≥ 3.13.
 | `--token`      | `PAPERLESS_TOKEN`      | API token                            |
 | `--token-file` | `PAPERLESS_TOKEN_FILE` | file containing the API token        |
 
-Settings can also be put in an env file. By default `~/.env` is read if present (never `.env` in
-the current directory); `--env-file PATH` reads a specific file instead (error if missing).
-The env file and the token file must be owned by you and not accessible by group/others
-(`chmod 600`), else the tool refuses to run. Precedence: command line > environment > env file.
+Settings can also be put in an env file. By default `~/.env` and `.env` in the current directory
+are read if present, the latter overriding the former; `--env-file PATH` reads only that file
+instead (error if missing). Env files and the token file must be owned by you and not accessible
+by group/others (`chmod 600`), else the tool refuses to run.
+Precedence: command line > environment > `./.env` > `~/.env`.
 
 ```sh
 # ~/.env
@@ -73,4 +74,4 @@ With `-q`, nothing is printed when all views are empty, so cron only sends mail 
 0 8 * * 1-5  /path/to/venv/bin/paperless-view -q --env-file /home/me/.config/paperless/env Inbox "To pay"
 ```
 
-Without `--env-file` it uses `~/.env`.
+Without `--env-file` it uses `~/.env` and `./.env` (cron's cwd is usually `$HOME`).

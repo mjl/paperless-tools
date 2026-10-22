@@ -15,14 +15,19 @@ from .client import PaperlessClient, PaperlessError
 from .filters import UnknownRuleType
 
 
-def default_env_file() -> Path:
-    return Path.home() / ".env"
+def default_env_files() -> list[Path]:
+    """Default env files, lowest precedence first: ~/.env, then ./.env."""
+    home, cwd = Path.home() / ".env", Path.cwd() / ".env"
+    if cwd.resolve() == home.resolve():
+        return [home]
+    return [home, cwd]
 
 
 def env_file_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(add_help=False)
     p.add_argument("--env-file", type=Path,
-                   help="read settings from this file (default: ~/.env if present)")
+                   help="read settings from this file only "
+                        "(default: ~/.env and ./.env, if present)")
     return p
 
 
@@ -41,17 +46,18 @@ def read_secret_file(path: Path, what: str) -> str:
 
 
 def load_config(env_file: Path | None) -> dict[str, str]:
-    """Settings from the env file, overridden by the real environment."""
+    """Settings from the env file(s), overridden by the real environment. Without an explicit
+    env file, ~/.env and ./.env are read if present, ./.env winning."""
     if env_file is None:
-        env_file = default_env_file()
-        if not env_file.is_file():
-            env_file = None
+        env_files = [f for f in default_env_files() if f.is_file()]
     elif not env_file.is_file():
         raise FileNotFoundError(f"env file not found: {env_file}")
-    values = {}
-    if env_file:
-        values = dotenv_values(stream=io.StringIO(read_secret_file(env_file, "env file")))
-    config = {k: v for k, v in values.items() if v is not None}
+    else:
+        env_files = [env_file]
+    config = {}
+    for f in env_files:
+        values = dotenv_values(stream=io.StringIO(read_secret_file(f, "env file")))
+        config.update({k: v for k, v in values.items() if v is not None})
     config.update(os.environ)
     return config
 

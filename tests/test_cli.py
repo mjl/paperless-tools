@@ -26,7 +26,7 @@ def page(results, next_url=None):
 
 @pytest.fixture(autouse=True)
 def isolated_home(tmp_path, monkeypatch):
-    # keep the real ~/.env out of the tests; tmp_path is $HOME, cwd is elsewhere
+    # keep the real ~/.env and ./.env out of the tests; tmp_path is $HOME, cwd is a subdir
     monkeypatch.setenv("HOME", str(tmp_path))
     cwd = tmp_path / "cwd"
     cwd.mkdir()
@@ -269,19 +269,43 @@ def test_default_env_file_in_home(api, no_env, tmp_path, capsys):
     assert capsys.readouterr().out == "Inbox\nTo pay\nInbox archive\n"
 
 
-def test_env_file_in_cwd_ignored(api, no_env, tmp_path, capsys):
+def test_default_env_file_in_cwd(api, no_env, tmp_path, capsys):
     write_env(Path.cwd() / ".env", f"PAPERLESS_URL={BASE}\nPAPERLESS_TOKEN=secret\n")
-    with pytest.raises(SystemExit) as exc:
-        main(["--list"])
-    assert exc.value.code == 2
-    assert "URL missing" in capsys.readouterr().err
+    assert main(["--list"]) == 0
+    assert capsys.readouterr().out == "Inbox\nTo pay\nInbox archive\n"
 
 
+def test_cwd_env_file_overrides_home(api, no_env, tmp_path, capsys):
+    write_env(tmp_path / ".env", "PAPERLESS_URL=http://wrong.test\nPAPERLESS_TOKEN=secret\n")
+    write_env(Path.cwd() / ".env", f"PAPERLESS_URL={BASE}\n")
+    assert main(["--list"]) == 0
+
+
+def test_cwd_is_home_reads_env_file_once(api, no_env, tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    write_env(tmp_path / ".env", f"PAPERLESS_URL={BASE}\nPAPERLESS_TOKEN=secret\n")
+    assert main(["--list"]) == 0
+
+
+def test_explicit_env_file_skips_defaults(api, no_env, tmp_path, capsys):
+    write_env(Path.cwd() / ".env", "PAPERLESS_URL=http://wrong.test\n")
+    env_file = write_env(tmp_path / "paperless.env", f"PAPERLESS_URL={BASE}\nPAPERLESS_TOKEN=secret\n")
+    assert main(["--env-file", str(env_file), "--list"]) == 0
+
+
+@pytest.mark.parametrize("where", ["home", "cwd"])
 @pytest.mark.parametrize("mode", [0o640, 0o604, 0o620])
-def test_env_file_open_to_others_rejected(no_env, tmp_path, capsys, mode):
-    write_env(tmp_path / ".env", f"PAPERLESS_URL={BASE}\n", mode)
+def test_env_file_open_to_others_rejected(no_env, tmp_path, capsys, mode, where):
+    write_env((tmp_path if where == "home" else Path.cwd()) / ".env", f"PAPERLESS_URL={BASE}\n", mode)
     assert main(["--list"]) == 2
     assert "chmod 600" in capsys.readouterr().err
+
+
+def test_cwd_env_file_foreign_owner_rejected(no_env, tmp_path, monkeypatch, capsys):
+    env_file = write_env(Path.cwd() / ".env", f"PAPERLESS_URL={BASE}\n")
+    monkeypatch.setattr(os, "getuid", lambda: env_file.stat().st_uid + 1)
+    assert main(["--list"]) == 2
+    assert "not owned by the current user" in capsys.readouterr().err
 
 
 def test_env_file_foreign_owner_rejected(no_env, tmp_path, monkeypatch, capsys):
