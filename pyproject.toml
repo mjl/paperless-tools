@@ -23,6 +23,11 @@ dependencies = [
     "requests>=2.32.4",
 ]
 
+[project.urls]
+Homepage = "https://github.com/mjl/paperless-tools"
+Issues = "https://github.com/mjl/paperless-tools/issues"
+Changelog = "https://github.com/mjl/paperless-tools/blob/master/CHANGELOG.md"
+
 [project.optional-dependencies]
 dev = [
     "pytest>=7",
