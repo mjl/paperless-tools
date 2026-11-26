@@ -4,7 +4,15 @@
 
 Command line tools for a [paperless-ngx](https://github.com/paperless-ngx/paperless-ngx) or [paperless-ng](https://github.com/jonaswinkler/paperless-ng) instance.
 
+paperless-tools was written with the help of Claude Opus 5.5.
+
 ## Install
+
+```sh
+pipx install git+https://github.com/mjl/paperless-tools
+```
+
+From a clone:
 
 ```sh
 pip install .            # or: pipx install .
