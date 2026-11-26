@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=61"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -8,6 +8,16 @@ dynamic = ["version"]
 description = "Command line tools for a paperless-ngx / paperless-ng instance"
 readme = "README.md"
 requires-python = ">=3.13"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{name = "Martin J. Laubach"}]
+keywords = ["paperless", "paperless-ngx", "cli"]
+classifiers = [
+    "Environment :: Console",
+    "Operating System :: POSIX",
+    "Programming Language :: Python :: 3",
+    "Topic :: Office/Business",
+]
 dependencies = [
     "python-dotenv>=1.0",
     "requests>=2.32.4",

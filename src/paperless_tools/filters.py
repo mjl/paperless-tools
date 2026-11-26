@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Martin J. Laubach
+# SPDX-License-Identifier: MIT
+
 """Translate saved view filter rules into document list query parameters.
 
 Mirrors ``FILTER_RULE_TYPES`` (src-ui/src/app/data/filter-rule-type.ts) and

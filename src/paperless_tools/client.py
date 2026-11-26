@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Martin J. Laubach
+# SPDX-License-Identifier: MIT
+
 """Minimal client for the paperless-ngx / paperless-ng REST API."""
 
 from collections.abc import Iterator

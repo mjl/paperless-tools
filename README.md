@@ -76,3 +76,7 @@ With `-q`, nothing is printed when all views are empty, so cron only sends mail 
 ```
 
 Without `--env-file` it uses `~/.env` and `./.env` (cron's cwd is usually `$HOME`).
+
+## License
+
+MIT, see [LICENSE](LICENSE).

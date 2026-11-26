@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Martin J. Laubach
+# SPDX-License-Identifier: MIT
+
 """paperless-view: list the documents in one or more saved views."""
 
 import argparse

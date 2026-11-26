@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Martin J. Laubach
+# SPDX-License-Identifier: MIT
+
 import json
 import os
 from pathlib import Path

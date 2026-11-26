@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Martin J. Laubach
+# SPDX-License-Identifier: MIT
+
 import pytest
 
 from paperless_tools.filters import (RULE_TYPES, UnknownRuleType, ordering_param,
