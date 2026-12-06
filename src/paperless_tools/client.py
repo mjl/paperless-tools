@@ -95,9 +95,7 @@ class PaperlessClient:
             next_url = data.get("next")
             if not next_url:
                 return
-            if not isinstance(next_url, str):
-                raise PaperlessError(f"unusable next page URL from {url}: {next_url!r}")
-            query = urlsplit(next_url).query
+            query = urlsplit(next_url).query if isinstance(next_url, str) else None
             if not query:
                 raise PaperlessError(f"unusable next page URL from {url}: {next_url!r}")
             if query in seen:
