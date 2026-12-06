@@ -112,7 +112,7 @@ def resolve_token(args: argparse.Namespace) -> str | None:
     if args.token:
         return args.token
     if args.token_file:
-        return read_secret_file(Path(args.token_file), "token file").strip()
+        return read_secret_file(args.token_file, "token file").strip()
     return None
 
 
