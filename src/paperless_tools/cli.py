@@ -17,6 +17,8 @@ from dotenv import dotenv_values
 from .client import PaperlessClient, PaperlessError
 from .filters import UnknownRuleType
 
+PROG = "paperless-view"
+
 
 def default_env_files() -> list[Path]:
     """Default env files, lowest precedence first: ~/.env, then ./.env."""
@@ -66,7 +68,7 @@ def load_config(env_file: Path | None) -> dict[str, str]:
         except PermissionError as e:
             if explicit:
                 raise
-            print(f"paperless-view: warning: {e}; ignoring it", file=sys.stderr)
+            print(f"{PROG}: warning: {e}; ignoring it", file=sys.stderr)
             continue
         values = dotenv_values(stream=io.StringIO(text))
         config.update({k: v for k, v in values.items() if v is not None})
@@ -86,7 +88,7 @@ def positive_float(value: str) -> float:
 
 def build_parser(config: Mapping[str, str]) -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
-        prog="paperless-view",
+        prog=PROG,
         description="List the documents contained in paperless saved views.",
         parents=[env_file_parser()],
     )
@@ -216,7 +218,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         config = load_config(pre_args.env_file)
     except OSError as e:
-        print(f"paperless-view: {e}", file=sys.stderr)
+        print(f"{PROG}: {e}", file=sys.stderr)
         return 2
     parser = build_parser(config)
     args = parser.parse_args(argv)
@@ -235,7 +237,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         return run(args, client, sys.stdout)
     except (PaperlessError, UnknownRuleType) as e:
-        print(f"paperless-view: {clean(str(e), keep_newlines=True)}", file=sys.stderr)
+        print(f"{PROG}: {clean(str(e), keep_newlines=True)}", file=sys.stderr)
         return 1
 
 
