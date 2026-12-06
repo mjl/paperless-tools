@@ -260,6 +260,16 @@ def test_missing_token(monkeypatch):
     assert exc.value.code == 2
 
 
+def test_empty_token_file_means_unset(monkeypatch, capsys):
+    monkeypatch.setenv("PAPERLESS_URL", BASE)
+    monkeypatch.delenv("PAPERLESS_TOKEN", raising=False)
+    monkeypatch.setenv("PAPERLESS_TOKEN_FILE", "")
+    with pytest.raises(SystemExit) as exc:
+        main(["--list"])
+    assert exc.value.code == 2
+    assert "API token missing" in capsys.readouterr().err
+
+
 @pytest.fixture
 def no_env(monkeypatch):
     for var in ("PAPERLESS_URL", "PAPERLESS_TOKEN", "PAPERLESS_TOKEN_FILE"):

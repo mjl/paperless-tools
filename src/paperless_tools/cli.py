@@ -86,6 +86,12 @@ def positive_float(value: str) -> float:
     return result
 
 
+def optional_path(value: str) -> Path | None:
+    # Path("") is Path("."), which would count as a token file given; empty means unset, as an
+    # empty PAPERLESS_TOKEN does
+    return Path(value) if value else None
+
+
 def build_parser(config: Mapping[str, str]) -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog=PROG,
@@ -97,7 +103,7 @@ def build_parser(config: Mapping[str, str]) -> argparse.ArgumentParser:
                    help="paperless base URL (env PAPERLESS_URL)")
     p.add_argument("--token", default=config.get("PAPERLESS_TOKEN"),
                    help="API token (env PAPERLESS_TOKEN)")
-    p.add_argument("--token-file", type=Path, default=config.get("PAPERLESS_TOKEN_FILE"),
+    p.add_argument("--token-file", type=optional_path, default=config.get("PAPERLESS_TOKEN_FILE"),
                    help="read API token from file (env PAPERLESS_TOKEN_FILE)")
     p.add_argument("-l", "--list", action="store_true", help="list saved view names and exit")
     p.add_argument("-q", "--quiet", action="store_true",
