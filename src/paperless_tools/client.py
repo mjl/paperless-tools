@@ -10,7 +10,7 @@ from urllib.parse import urlsplit
 
 import requests
 
-from .filters import ordering_param, rules_to_params
+from .filters import MalformedRule, ordering_param, rules_to_params
 
 PAGE_SIZE = 100
 MAX_PAGES = 10_000  # guard against a server that never stops announcing a next page
@@ -128,10 +128,10 @@ class PaperlessClient:
         raise AmbiguousView(f"{name!r} matches {len(matches)} saved views:\n{listing}")
 
     def view_documents(self, view: dict) -> list[dict]:
-        rules = view.get("filter_rules") or []
-        if not all(isinstance(r, dict) and isinstance(r.get("rule_type"), int) for r in rules):
-            raise PaperlessError(f"malformed filter rules in saved view {view['name']!r}")
-        params = rules_to_params(rules)
+        try:
+            params = rules_to_params(view.get("filter_rules") or [])
+        except MalformedRule as e:
+            raise PaperlessError(f"malformed filter rules in saved view {view['name']!r}") from e
         ordering = ordering_param(view.get("sort_field"), bool(view.get("sort_reverse")))
         if ordering:
             params["ordering"] = ordering

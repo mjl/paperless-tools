@@ -79,13 +79,21 @@ RULE_TYPES: dict[int, RuleType] = {
 }
 
 
+class MalformedRule(ValueError):
+    pass
+
+
 class UnknownRuleType(ValueError):
     pass
 
 
-def rules_to_params(rules: Iterable[Mapping]) -> dict[str, str]:
+def rules_to_params(rules: Iterable[object]) -> dict[str, str]:
+    """Query parameters for saved view filter rules as returned by the API (not yet validated)."""
+
     params: dict[str, str] = {}
     for rule in rules:
+        if not isinstance(rule, Mapping) or not isinstance(rule.get("rule_type"), int):
+            raise MalformedRule(f"malformed filter rule {rule!r}")
         rule_type = RULE_TYPES.get(rule["rule_type"])
         if rule_type is None:
             raise UnknownRuleType(f"unsupported filter rule type {rule['rule_type']!r}")

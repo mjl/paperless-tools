@@ -3,7 +3,7 @@
 
 import pytest
 
-from paperless_tools.filters import (RULE_TYPES, UnknownRuleType, ordering_param,
+from paperless_tools.filters import (RULE_TYPES, MalformedRule, UnknownRuleType, ordering_param,
                                      rules_to_params)
 
 
@@ -74,6 +74,12 @@ def test_all_rule_ids_known():
 def test_unknown_rule_type():
     with pytest.raises(UnknownRuleType):
         rules_to_params([{"rule_type": 999, "value": "x"}])
+
+
+@pytest.mark.parametrize("rule", ["x", None, {"value": "1"}, {"rule_type": "3", "value": "1"}])
+def test_malformed_rule(rule):
+    with pytest.raises(MalformedRule):
+        rules_to_params([rule])
 
 
 @pytest.mark.parametrize("field,reverse,expected", [
